@@ -2,7 +2,7 @@
 
 ## v0.1.0 — 2026-12-07
 
-Initial open-source release of **PocketJarvis** (MIT License).
+Initial open-source release of **Pocket Jarvis** (MIT License).
 
 ### Highlights
 - **Real-time native audio-to-audio** via the Gemini Live API (`gemini-3.8-live` / `gemini-4-live`) with automatic session resumption and ~60–100 MB RAM footprint (0 GPU).

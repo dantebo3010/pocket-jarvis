@@ -438,22 +438,82 @@ WMO_ES = {
 }
 
 
-def get_weather(city: str = "Buenos Aires") -> dict[str, Any]:
-    """Fetch current weather + 3-day forecast using Open-Meteo (fast, reliable, no API key)."""
-    q = city.strip() or "Buenos Aires"
-    try:
+def _normalize_text(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower().strip()
+
+
+def _geocode_city(query: str) -> tuple[float, float, str] | None:
+    """Resolve a city string (including 'City, Region/Country') via Open-Meteo with Nominatim fallback."""
+    parts = [p.strip() for p in re.split(r"[,;/]+", query) if p.strip()]
+    primary = parts[0] if parts else query.strip()
+    qualifiers = [_normalize_text(p) for p in parts[1:] if p.strip()]
+
+    candidates_to_try = [primary] if qualifiers else [query.strip()]
+    if qualifiers and query.strip() not in candidates_to_try:
+        candidates_to_try.append(query.strip())
+
+    for name_query in candidates_to_try:
         geo = requests.get(
             "https://geocoding-api.open-meteo.com/v1/search",
-            params={"name": q, "count": 1, "language": "es", "format": "json"},
+            params={"name": name_query, "count": 10, "language": "es", "format": "json"},
             timeout=6,
         )
         geo.raise_for_status()
         places = geo.json().get("results") or []
         if not places:
+            continue
+
+        chosen = places[0]
+        if qualifiers:
+            best_score = -1
+            for place in places:
+                haystack = " ".join(
+                    _normalize_text(str(place.get(k, "")))
+                    for k in ("name", "admin1", "admin2", "admin3", "admin4", "country", "country_code")
+                )
+                score = sum(1 for qual in qualifiers if qual and qual in haystack)
+                if score > best_score:
+                    best_score = score
+                    chosen = place
+
+        admin = chosen.get("admin1") or chosen.get("admin2") or ""
+        country = chosen.get("country") or ""
+        label_parts = [chosen["name"]]
+        if admin and _normalize_text(admin) != _normalize_text(chosen["name"]):
+            label_parts.append(admin)
+        if country:
+            label_parts.append(country)
+        return chosen["latitude"], chosen["longitude"], ", ".join(label_parts)
+
+    # Fallback: OpenStreetMap Nominatim for smaller municipalities or compound names
+    nom = requests.get(
+        "https://nominatim.openstreetmap.org/search",
+        params={"q": query, "format": "json", "limit": 1, "accept-language": "es"},
+        headers={"User-Agent": "PocketJarvis/0.1"},
+        timeout=6,
+    )
+    nom.raise_for_status()
+    nom_results = nom.json() or []
+    if nom_results:
+        hit = nom_results[0]
+        display = str(hit.get("display_name", query)).split(",")
+        short_name = ", ".join(p.strip() for p in display[:3] if p.strip())
+        return float(hit["lat"]), float(hit["lon"]), short_name or query
+
+    return None
+
+
+def get_weather(city: str = "Buenos Aires") -> dict[str, Any]:
+    """Fetch current weather + 3-day forecast using Open-Meteo (fast, reliable, no API key)."""
+    q = city.strip() or "Buenos Aires"
+    try:
+        resolved = _geocode_city(q)
+        if not resolved:
             return {"ok": False, "error": f"No encontré la ciudad '{q}'."}
-        place = places[0]
-        lat, lon = place["latitude"], place["longitude"]
-        resolved_name = f"{place['name']}, {place.get('country', '')}".strip(", ")
+        lat, lon, resolved_name = resolved
 
         fc = requests.get(
             "https://api.open-meteo.com/v1/forecast",
@@ -820,7 +880,7 @@ ANTIGRAVITY_INBOX_PATH = Path(__file__).resolve().parent / "data" / "antigravity
 
 def notify_antigravity(
     message: str,
-    title: str = "Aviso de PocketJarvis",
+    title: str = "Aviso de Pocket Jarvis",
     copy_to_clipboard: bool = True,
 ) -> dict[str, Any]:
     """Send a structured note/summary to Antigravity's local inbox file and optionally the clipboard."""
@@ -828,14 +888,14 @@ def notify_antigravity(
     if not body:
         return {"ok": False, "error": "El mensaje para Antigravity está vacío."}
 
-    heading = (title or "Aviso de PocketJarvis").strip()
+    heading = (title or "Aviso de Pocket Jarvis").strip()
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     entry = f"\n## [{now}] {heading}\n\n{body}\n\n---\n"
 
     try:
         ANTIGRAVITY_INBOX_PATH.parent.mkdir(parents=True, exist_ok=True)
         if not ANTIGRAVITY_INBOX_PATH.exists():
-            ANTIGRAVITY_INBOX_PATH.write_text("# PocketJarvis → Antigravity Inbox\n", encoding="utf-8")
+            ANTIGRAVITY_INBOX_PATH.write_text("# Pocket Jarvis → Antigravity Inbox\n", encoding="utf-8")
         with ANTIGRAVITY_INBOX_PATH.open("a", encoding="utf-8") as fh:
             fh.write(entry)
     except Exception as exc:
@@ -843,7 +903,7 @@ def notify_antigravity(
 
     copied = False
     if copy_to_clipboard:
-        clip_text = f"[PocketJarvis → Antigravity] {heading}\n{body}"
+        clip_text = f"[Pocket Jarvis → Antigravity] {heading}\n{body}"
         copied = bool(clipboard_write(clip_text).get("ok"))
 
     return {
@@ -968,7 +1028,7 @@ def get_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="google_list_accounts",
-            description="Lista las cuentas de Google (Gmail y Calendar) conectadas en PocketJarvis (ej. 'personal', 'trabajo').",
+            description="Lista las cuentas de Google (Gmail y Calendar) conectadas en Pocket Jarvis (ej. 'personal', 'trabajo').",
             behavior="NON_BLOCKING",
             parameters={"type": "OBJECT", "properties": {}},
         ),

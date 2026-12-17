@@ -2,6 +2,7 @@ import argparse
 import asyncio
 from collections import deque
 import datetime
+import random
 import sys
 import time
 import traceback
@@ -153,7 +154,7 @@ class PocketJarvis:
                     "[bold red]Falta GEMINI_API_KEY[/bold red]\n\n"
                     "Creá el archivo [cyan]C:\\r\\pocket-jarvis\\.env[/cyan] (podés copiar .env.example)\n"
                     "y poné tu key:\n[green]GEMINI_API_KEY=AIza...[/green]",
-                    title="PocketJarvis — Configuración",
+                    title="Pocket Jarvis — Configuración",
                 )
             )
             sys.exit(1)
@@ -175,6 +176,8 @@ class PocketJarvis:
         self.mic_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=40)
         self.speaker_queue: asyncio.Queue[bytes] = asyncio.Queue()
         self.stop_event = asyncio.Event()
+        self.active_session: Any | None = None
+        self._session_ready = asyncio.Event()
         self.resumption_handle: str | None = None
         self._greeted: bool = False
         self.monitor_minutes: int = max(0, JARVIS_MONITOR_MINUTES)
@@ -329,7 +332,7 @@ class PocketJarvis:
                     console.print("[dim]⏹ Interrumpido — te escucho.[/dim]")
             await asyncio.sleep(0.06)
 
-    async def _run_timer(self, session: Any, seconds: int, label: str) -> None:
+    async def _run_timer(self, seconds: int, label: str) -> None:
         try:
             await asyncio.sleep(seconds)
             if self.stop_event.is_set():
@@ -337,9 +340,27 @@ class PocketJarvis:
             console.print(f"\n[bold yellow]⏰ Timer cumplido:[/bold yellow] {label}")
             if self.sfx_enabled:
                 await self.speaker_queue.put(synthesize_hud_chime("online"))
-            await session.send_realtime_input(
-                text=f"[EVENTO DEL SISTEMA] Se cumplió el temporizador de {seconds} segundos: '{label}'. Avisale al usuario por voz ahora, breve y estilo J.A.R.V.I.S."
+            prompt = (
+                f"[EVENTO DEL SISTEMA] Se cumplió el temporizador de {seconds} segundos: '{label}'. "
+                "Avisale al usuario por voz ahora, breve y estilo J.A.R.V.I.S."
             )
+            for attempt in range(2):
+                try:
+                    await asyncio.wait_for(self._session_ready.wait(), timeout=15.0)
+                    session = self.active_session
+                    if session is None or self.stop_event.is_set():
+                        return
+                    await session.send_realtime_input(text=prompt)
+                    return
+                except asyncio.TimeoutError:
+                    console.print(f"[yellow]⚠ Timer '{label}' cumplido pero no había sesión activa para anunciarlo.[/yellow]")
+                    return
+                except Exception as exc:
+                    if attempt == 0 and not self.stop_event.is_set():
+                        await asyncio.sleep(2.0)
+                        continue
+                    console.print(f"[yellow]⚠ No pude anunciar el timer '{label}' por voz: {exc}[/yellow]")
+                    return
         except asyncio.CancelledError:
             pass
 
@@ -442,7 +463,7 @@ class PocketJarvis:
             try:
                 secs = max(1, min(int(args.get("seconds", 60)), 86400))
                 label = str(args.get("label", "recordatorio")).strip() or "recordatorio"
-                asyncio.create_task(self._run_timer(session, secs, label))
+                asyncio.create_task(self._run_timer(secs, label))
                 result = {"ok": True, "seconds": secs, "label": label, "message": f"Temporizador de {secs}s iniciado para '{label}'."}
             except Exception as exc:
                 result = {"ok": False, "error": str(exc)}
@@ -514,7 +535,7 @@ class PocketJarvis:
         )
         console.print(
             Panel(
-                f"[bold cyan]POCKETJARVIS — Activo[/bold cyan]\n"
+                f"[bold cyan]POCKET JARVIS — Activo[/bold cyan]\n"
                 f"Preset: [white]{preset_label} ({self.preset_id})[/white] · Voz: [white]{self.voice_name}[/white] · FX: [white]{self.fx_mode}[/white] · Audio: [white]{self.audio_mode}[/white]\n"
                 f"Modelo: [white]{JARVIS_MODEL}[/white] · Ahorro silencio: [white]{'ON' if self.silence_saver else 'OFF'}[/white] · Workspace: [white]{JARVIS_WORKSPACE}[/white]\n\n"
                 f"[dim]{tip}[/dim]",
@@ -549,9 +570,11 @@ class PocketJarvis:
                 tools=get_tool_declarations(),
             )
 
+            session_started_at = time.monotonic()
             try:
                 async with self.client.aio.live.connect(model=JARVIS_MODEL, config=config) as session:
-                    reconnect_delay = 1.0
+                    self.active_session = session
+                    self._session_ready.set()
                     if not self._greeted:
                         if self.sfx_enabled:
                             await self.speaker_queue.put(synthesize_hud_chime("online"))
@@ -564,11 +587,29 @@ class PocketJarvis:
                         else:
                             saludo_es, saludo_en = "Buenas noches", "Good evening"
                         hora_str = now_local.strftime("%H:%M")
+                        saludo_tail_es = random.choice([
+                            "Estamos en línea y listos.",
+                            "Todos los sistemas están operativos.",
+                            "Sistemas activos y a su disposición.",
+                            "Enlace establecido, listo para comenzar.",
+                            "Interfaz en línea, a la espera de sus órdenes.",
+                            "Todos los módulos cargados y en orden.",
+                            "Operativo y atento a sus instrucciones.",
+                        ])
+                        saludo_tail_en = random.choice([
+                            "All systems are online and ready.",
+                            "Systems are active and at your disposal.",
+                            "Link established, ready to begin.",
+                            "Interface online, awaiting your instructions.",
+                            "All modules loaded and nominal.",
+                            "Operational and standing by.",
+                            "Online and ready when you are.",
+                        ])
                         greet_prompt = (
                             f"Son las {hora_str} hora local. Acabas de ponerte en línea. Saluda en una sola frase breve, sobria y elegante "
-                            f"como J.A.R.V.I.S. usando exactamente '{saludo_es}' (por ejemplo: '{saludo_es}, señor. Estamos en línea y listos.')."
+                            f"como J.A.R.V.I.S. usando exactamente '{saludo_es}' (por ejemplo: '{saludo_es}, señor. {saludo_tail_es}')."
                             if self.preset_id != "jarvis-en"
-                            else f"Local time is {hora_str}. You just came online. Greet the user in one concise, composed sentence like J.A.R.V.I.S. using '{saludo_en}' (e.g., '{saludo_en}, sir. All systems are online and ready.')."
+                            else f"Local time is {hora_str}. You just came online. Greet the user in one concise, composed sentence like J.A.R.V.I.S. using '{saludo_en}' (e.g., '{saludo_en}, sir. {saludo_tail_en}')."
                         )
                         await session.send_realtime_input(text=greet_prompt)
                         self._greeted = True
@@ -595,13 +636,24 @@ class PocketJarvis:
                         for t in session_tasks:
                             t.cancel()
                         raise
+                    finally:
+                        self._session_ready.clear()
+                        self.active_session = None
+                        if (time.monotonic() - session_started_at) > 15.0:
+                            reconnect_delay = 1.0
             except asyncio.CancelledError:
                 break
             except Exception as exc:
+                self._session_ready.clear()
+                self.active_session = None
                 if self.stop_event.is_set():
                     break
                 msg = str(exc)
-                if "1008" in msg or "inactivity" in msg.lower() or "1011" in msg or "1006" in msg or "goaway" in msg.lower():
+                msg_low = msg.lower()
+                if ("1008" in msg or "not found" in msg_low) and self.resumption_handle is not None:
+                    self.resumption_handle = None
+                    console.print("[dim]↻ Handle de sesión vencido — iniciando nueva sesión en silencio...[/dim]")
+                elif "1008" in msg or "inactivity" in msg_low or "1011" in msg or "1006" in msg or "goaway" in msg_low:
                     console.print("[dim]↻ Sesión en pausa por inactividad — reconectando en silencio...[/dim]")
                 else:
                     console.print(f"[yellow]⚠ Conexión interrumpida ({exc}). Reconectando en {reconnect_delay:.0f}s...[/yellow]")
@@ -629,7 +681,7 @@ def print_voices_and_presets() -> None:
 
 def interactive_setup() -> None:
     print_voices_and_presets()
-    console.print("\n[bold cyan]Configuración interactiva de PocketJarvis[/bold cyan]")
+    console.print("\n[bold cyan]Configuración interactiva de Pocket Jarvis[/bold cyan]")
     preset_id = input("Elegí preset [jarvis]: ").strip() or "jarvis"
     if preset_id not in PRESETS:
         console.print(f"[yellow]Preset '{preset_id}' no existe, uso jarvis.[/yellow]")
@@ -668,7 +720,7 @@ def interactive_setup() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="PocketJarvis — Real-time voice AI assistant for any PC")
+    parser = argparse.ArgumentParser(description="Pocket Jarvis — Real-time voice AI assistant for any PC")
     parser.add_argument("--preset", help="Preset de personalidad (jarvis-ar, jarvis-classic, argentino-chill, friday)")
     parser.add_argument("--voice", help="Nombre de voz (Charon, Fenrir, Orus, Puck, Aoede, Kore, Zephyr)")
     parser.add_argument("--fx", choices=["jarvis", "jarvis-heavy", "subtle", "off"], help="Efecto de voz: jarvis (holográfico), jarvis-heavy (intercom Stark), subtle u off")
@@ -701,7 +753,7 @@ def main() -> None:
     try:
         asyncio.run(app.run())
     except KeyboardInterrupt:
-        console.print("\n[dim]Nos vemos, PocketJarvis desconectado.[/dim]")
+        console.print("\n[dim]Nos vemos, Pocket Jarvis desconectado.[/dim]")
     except Exception:
         traceback.print_exc()
 

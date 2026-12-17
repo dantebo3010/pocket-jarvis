@@ -1,6 +1,6 @@
-# Contributing to PocketJarvis
+# Contributing to Pocket Jarvis
 
-Thank you for your interest in contributing to **PocketJarvis**!
+Thank you for your interest in contributing to **Pocket Jarvis**!
 
 ## Claiming an Issue
 
@@ -28,7 +28,7 @@ If you want to test full live voice sessions, copy `.env.example` to `.env` and 
 
 ## Design & Security Guidelines
 
-- **Stay lightweight:** PocketJarvis is designed to run on everyday PCs (~80 MB RAM, 0 GPU). Avoid heavy ML/framework dependencies unless strictly opt-in.
+- **Stay lightweight:** Pocket Jarvis is designed to run on everyday PCs (~80 MB RAM, 0 GPU). Avoid heavy ML/framework dependencies unless strictly opt-in.
 - **Keep secrets local:** Never commit `.env`, `data/`, OAuth tokens, or API keys.
 - **Preserve tool safety:** Keep `BLOCKED_FILE_PATTERNS`, `DANGEROUS_SUBSTRINGS`, and `[s/N]` terminal confirmation intact for any non-read-only shell action.
 - **Focused PRs:** One issue per pull request, with clear verification notes.

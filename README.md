@@ -1,6 +1,6 @@
 <div align="center">
 
-# PocketJarvis
+# Pocket Jarvis
 
 **The real-time voice J.A.R.V.I.S. that runs on any PC (~80 MB RAM, 0 GPU).**
 
@@ -16,11 +16,11 @@
 
 ---
 
-## Why PocketJarvis?
+## Why Pocket Jarvis?
 
 Most open-source J.A.R.V.I.S. clones require heavy local LLMs (8–32 GB RAM + GPU) or rely on robotic 2020-era STT → LLM → TTS pipelines.
 
-**PocketJarvis** is built for **everyday PCs**:
+**Pocket Jarvis** is built for **everyday PCs**:
 - **~60–100 MB RAM & near-zero CPU** — runs smoothly alongside VS Code and Chrome on older CPUs with zero GPU.
 - **Native real-time audio-to-audio** via the **Gemini Live API** (`gemini-3.8-live` / `gemini-4-live`) with automatic **session resumption** so it never crashes on idle timeouts.
 - **No headphones required** — built-in **speaker echo gate** (`--audio-mode speakers`) mutes the mic while Jarvis speaks (+240 ms tail) and lets you interrupt mid-sentence with **`Space`**.
@@ -65,7 +65,7 @@ On Windows, you can also double-click **`start_jarvis.bat`**.
 
 ## Configurable J.A.R.V.I.S. Voice & Presets
 
-PocketJarvis includes a zero-dependency **holographic vocal DSP** (`VoiceFXProcessor`), synthesized HUD audio chimes, **4 personality presets**, and **7 voices**:
+Pocket Jarvis includes a zero-dependency **holographic vocal DSP** (`VoiceFXProcessor`), synthesized HUD audio chimes, **4 personality presets**, and **7 voices**:
 
 ```powershell
 # List all presets and voices
@@ -95,7 +95,7 @@ uv run python jarvis.py --preset friday --voice Kore --fx subtle
 
 ## Optional: Multi-Account Gmail & Google Calendar
 
-PocketJarvis works out of the box without Google OAuth. To enable **Gmail** (read + safe drafts) and **Google Calendar** across **one or multiple Google accounts**:
+Pocket Jarvis works out of the box without Google OAuth. To enable **Gmail** (read + safe drafts) and **Google Calendar** across **one or multiple Google accounts**:
 
 1. Enable **Gmail API** and **Google Calendar API** in Google Cloud Console.
 2. Create an **OAuth Desktop App** credential and save the JSON as `data/google_credentials.json` (gitignored).
@@ -113,7 +113,7 @@ Tokens are stored locally in `data/google_token_<account>.json` and never commit
 
 - `.env` and `data/` (OAuth credentials, tokens, local memory) are gitignored by default.
 - `read_file_snippet` blocks `.env`, private keys, and credential files.
-- `gmail_create_draft` only creates drafts—PocketJarvis never auto-sends emails.
+- `gmail_create_draft` only creates drafts—Pocket Jarvis never auto-sends emails.
 - `run_safe_command` blocks catastrophic commands and prompts `[s/N]` before running non-read-only commands.
 
 ---
