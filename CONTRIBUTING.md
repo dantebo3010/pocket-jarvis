@@ -10,18 +10,19 @@ Thank you for your interest in contributing to **Pocket Jarvis**!
 
 ## Local Development Setup
 
-**Requirements:** Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
+**Requirements:** Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). **No microphone, GPU, or `GEMINI_API_KEY` is required** to run the offline unit test suite and linter.
 
 ```bash
 git clone https://github.com/monchorox/pocket-jarvis.git
 cd pocket-jarvis
-uv sync
+uv sync --extra dev
 ```
 
-To verify syntax cleanly without needing live API credentials:
+Run the offline test suite and linter locally:
 
 ```bash
-uv run python -m py_compile jarvis.py config.py presets.py tools.py memory.py gmail_tool.py
+uv run pytest -q
+uv run ruff check .
 ```
 
 If you want to test full live voice sessions, copy `.env.example` to `.env` and add a free `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/).

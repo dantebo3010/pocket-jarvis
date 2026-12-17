@@ -5,12 +5,13 @@
 **The real-time voice J.A.R.V.I.S. that runs on any PC (~80 MB RAM, 0 GPU).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
+[![CI](https://github.com/monchorox/pocket-jarvis/actions/workflows/ci.yml/badge.svg)](https://github.com/monchorox/pocket-jarvis/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/)
 [![Gemini Live API](https://img.shields.io/badge/Gemini%20Live-3.8%20%7C%204-8b5cf6.svg)](https://aistudio.google.com/)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0ea5e9.svg)](#quick-start)
 [![Website](https://img.shields.io/badge/Landing-monchox.dev-22c55e.svg)](https://monchox.dev/pocket-jarvis/)
 
-[Quick Start](#quick-start-under-2-minutes) · [27 Tools](#27-built-in-tools--powers) · [Voice & FX](#configurable-jarvis-voice--presets) · [Gmail & Calendar](#optional-multi-account-gmail--google-calendar) · [Landing Page](https://monchox.dev/pocket-jarvis/)
+[Quick Start](#quick-start-under-2-minutes) · [27 Tools](#27-built-in-tools--powers) · [Voice & FX](#configurable-jarvis-voice--presets) · [Gmail & Calendar](#optional-multi-account-gmail--google-calendar) · [Contributing](#contributing) · [Landing Page](https://monchox.dev/pocket-jarvis/)
 
 </div>
 
@@ -115,6 +116,16 @@ Tokens are stored locally in `data/google_token_<account>.json` and never commit
 - `read_file_snippet` blocks `.env`, private keys, and credential files.
 - `gmail_create_draft` only creates drafts—Pocket Jarvis never auto-sends emails.
 - `run_safe_command` blocks catastrophic commands and prompts `[s/N]` before running non-read-only commands.
+
+---
+
+## Contributing
+
+Contributions of all sizes are welcome! You do **not** need a microphone, GPU, or `GEMINI_API_KEY` to contribute — the unit test suite (`uv run pytest`) and linter (`uv run ruff check .`) run 100% offline.
+
+1. Browse open [`good first issue`](https://github.com/monchorox/pocket-jarvis/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/monchorox/pocket-jarvis/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issues.
+2. Comment `/assign` on an unassigned issue to claim it automatically.
+3. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and guidelines.
 
 ---
 
