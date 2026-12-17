@@ -88,6 +88,35 @@ def test_notify_antigravity_writes_inbox_entry(tmp_path, monkeypatch):
     assert "PR Review" in content
 
 
+def test_load_user_apps_and_open_app_shortcuts(tmp_path, monkeypatch):
+    apps_file = tmp_path / "apps.json"
+    apps_file.write_text(
+        '{"Figma": "https://figma.com", "evil": "rm -rf /", "editor": ["notepad"]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tools, "USER_APPS_PATH", apps_file)
+
+    loaded = tools.load_user_apps()
+    assert loaded == {"figma": "https://figma.com", "editor": ["notepad"]}
+    assert "evil" not in loaded
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr(tools.webbrowser, "open", lambda u: opened_urls.append(u) or True)
+    res_url = tools.open_app("figma")
+    assert res_url["ok"] is True
+    assert opened_urls == ["https://figma.com"]
+
+    launched: list[list[str]] = []
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda cmd, shell=False: launched.append(cmd))
+    res_cmd = tools.open_app("editor", target="notes.txt")
+    assert res_cmd["ok"] is True
+    assert launched == [["notepad", "notes.txt"]]
+
+    # Corrupt JSON returns empty dict safely
+    apps_file.write_text("{broken", encoding="utf-8")
+    assert tools.load_user_apps() == {}
+
+
 def test_tool_declarations_and_unknown_execute_tool():
     decls = tools.get_tool_declarations()
     assert len(decls) == 1

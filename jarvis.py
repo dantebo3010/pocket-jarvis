@@ -2,6 +2,7 @@ import argparse
 import asyncio
 from collections import deque
 import datetime
+from pathlib import Path
 import random
 import sys
 import time
@@ -14,7 +15,10 @@ else:
     msvcrt = None
 
 import numpy as np
-import sounddevice as sd
+try:
+    import sounddevice as sd
+except Exception:  # Headless / CI environments without an audio daemon
+    sd = None  # type: ignore[assignment]
 from google import genai
 from google.genai import types
 from rich.console import Console
@@ -140,6 +144,47 @@ def synthesize_hud_chime(kind: str = "online", sample_rate: int = OUTPUT_SAMPLE_
     return np.clip(sig * 32767.0, -32768, 32767).astype(np.int16).tobytes()
 
 
+class SessionLogger:
+    """Appends timestamped user/Jarvis transcripts and tool call summaries to a Markdown log."""
+
+    def __init__(self, log_path: Path | str | None = None, preset_id: str = "jarvis") -> None:
+        if log_path is None or str(log_path) == "__default__":
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+            self.path = Path(__file__).parent / "data" / "logs" / f"session-{stamp}.md"
+        else:
+            self.path = Path(log_path)
+        self.preset_id = preset_id
+        self._initialized = False
+
+    def _ensure_header(self) -> None:
+        if self._initialized:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.path.exists():
+            now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            header = f"# Pocket Jarvis Session Log\n\n- **Started:** {now}\n- **Preset:** `{self.preset_id}`\n\n---\n\n"
+            self.path.write_text(header, encoding="utf-8")
+        self._initialized = True
+
+    def log_turn(self, speaker: str, text: str) -> None:
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return
+        self._ensure_header()
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(f"- **[{ts}] {speaker}:** {cleaned}\n")
+
+    def log_tool(self, name: str, args: dict[str, Any], result: dict[str, Any]) -> None:
+        self._ensure_header()
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        ok = result.get("ok", True)
+        status = "OK" if ok else f"ERROR: {result.get('error', 'unknown')}"
+        arg_summary = ", ".join(f"{k}={v!r}" for k, v in list(args.items())[:4])
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(f"- **[{ts}] Tool `{name}`({arg_summary}):** {status}\n")
+
+
 class PocketJarvis:
     def __init__(
         self,
@@ -147,6 +192,7 @@ class PocketJarvis:
         voice_override: str | None = None,
         fx_mode: str | None = None,
         audio_mode: str | None = None,
+        save_log: str | None = None,
     ) -> None:
         if not GEMINI_API_KEY or GEMINI_API_KEY == "tu_api_key_aca":
             console.print(
@@ -178,6 +224,7 @@ class PocketJarvis:
         self.stop_event = asyncio.Event()
         self.active_session: Any | None = None
         self._session_ready = asyncio.Event()
+        self.logger: SessionLogger | None = SessionLogger(save_log, preset_id=self.preset_id) if save_log else None
         self.resumption_handle: str | None = None
         self._greeted: bool = False
         self.monitor_minutes: int = max(0, JARVIS_MONITOR_MINUTES)
@@ -477,6 +524,9 @@ class PocketJarvis:
             except asyncio.TimeoutError:
                 result = {"ok": False, "error": f"La herramienta '{name}' tardó demasiado y se canceló."}
 
+        if self.logger is not None:
+            self.logger.log_tool(name, args, result)
+
         try:
             response = types.FunctionResponse(
                 id=call.id,
@@ -513,10 +563,16 @@ class PocketJarvis:
 
                     if content.turn_complete:
                         if user_buf.strip():
-                            console.print(f"[bold green]Vos:[/bold green] {user_buf.strip()}")
+                            user_text = user_buf.strip()
+                            console.print(f"[bold green]Vos:[/bold green] {user_text}")
+                            if self.logger is not None:
+                                self.logger.log_turn("Vos", user_text)
                             user_buf = ""
                         if jarvis_buf.strip():
-                            console.print(f"[bold cyan]Jarvis:[/bold cyan] {jarvis_buf.strip()}")
+                            jarvis_text = jarvis_buf.strip()
+                            console.print(f"[bold cyan]Jarvis:[/bold cyan] {jarvis_text}")
+                            if self.logger is not None:
+                                self.logger.log_turn("Jarvis", jarvis_text)
                             jarvis_buf = ""
 
                 if message.session_resumption_update and message.session_resumption_update.new_handle:
@@ -728,6 +784,7 @@ def main() -> None:
     parser.add_argument("--list-voices", action="store_true", help="Muestra todos los presets y voces disponibles")
     parser.add_argument("--setup", action="store_true", help="Selector interactivo para guardar voz y preset en .env")
     parser.add_argument("--setup-google", "--setup-gmail", dest="setup_google", nargs="?", const="personal", metavar="CUENTA", help="Conecta una cuenta de Gmail y Google Calendar (ej. --setup-google personal o --setup-google trabajo)")
+    parser.add_argument("--save-log", nargs="?", const="__default__", metavar="RUTA", help="Guarda la transcripción y llamadas de herramientas en Markdown (por defecto data/logs/session-YYYY-MM-DD-HHMM.md)")
     args = parser.parse_args()
 
     if args.list_voices:
@@ -749,6 +806,7 @@ def main() -> None:
         voice_override=args.voice,
         fx_mode=args.fx,
         audio_mode=args.audio_mode,
+        save_log=args.save_log,
     )
     try:
         asyncio.run(app.run())

@@ -3,8 +3,10 @@ import datetime
 import fnmatch
 import html
 import io
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -114,6 +116,44 @@ DANGEROUS_SUBSTRINGS = (
 )
 
 
+# Optional user-defined app shortcuts (gitignored): {"figma": "https://figma.com", "blender": ["C:/Program Files/Blender/blender.exe"]}
+USER_APPS_PATH = Path(__file__).parent / "data" / "apps.json"
+
+
+def _is_dangerous_command(cmd_text: str) -> bool:
+    low = cmd_text.lower()
+    return any(bad in low for bad in DANGEROUS_SUBSTRINGS)
+
+
+def load_user_apps() -> dict[str, str | list[str]]:
+    """Load optional user-defined app shortcuts from data/apps.json, skipping dangerous entries."""
+    if not USER_APPS_PATH.exists():
+        return {}
+    try:
+        raw = json.loads(USER_APPS_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
+    except Exception:
+        return {}
+
+    loaded: dict[str, str | list[str]] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not k.strip():
+            continue
+        name = k.strip().lower()
+        if isinstance(v, str) and v.strip():
+            val = v.strip()
+            if _is_dangerous_command(val):
+                continue
+            loaded[name] = val
+        elif isinstance(v, list) and v and all(isinstance(part, str) and part.strip() for part in v):
+            parts = [part.strip() for part in v]
+            if _is_dangerous_command(" ".join(parts)):
+                continue
+            loaded[name] = parts
+    return loaded
+
+
 def _is_secret_path(path: Path) -> bool:
     name = path.name.lower()
     return any(fnmatch.fnmatch(name, pat) for pat in BLOCKED_FILE_PATTERNS)
@@ -212,11 +252,34 @@ def open_app(app_name: str, target: str | None = None) -> dict[str, Any]:
         webbrowser.open("https://open.spotify.com/")
         return {"ok": True, "message": "Abrí Spotify Web en el navegador."}
 
+    user_apps = load_user_apps()
+    if key in user_apps:
+        entry = user_apps[key]
+        if isinstance(entry, str) and (entry.startswith("http://") or entry.startswith("https://")):
+            if _is_youtube_playable_url(entry):
+                return play_youtube(entry)
+            if "music.youtube.com" in entry.lower():
+                _PREFERRED_MUSIC_SERVICE = "youtube_music"
+            webbrowser.open(entry)
+            return {"ok": True, "message": f"Abrí {app_name} ({entry}) en el navegador."}
+        cmd_parts = entry if isinstance(entry, list) else shlex.split(entry, posix=False)
+        if not cmd_parts or _is_dangerous_command(" ".join(cmd_parts)):
+            return {"ok": False, "error": f"El atajo '{app_name}' en data/apps.json no es seguro o está vacío."}
+        full_cmd = list(cmd_parts)
+        if target:
+            full_cmd.append(target)
+        try:
+            subprocess.Popen(full_cmd, shell=False)
+            return {"ok": True, "message": f"Abrí {app_name}" + (f" con {target}" if target else ".")}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     cmd = KNOWN_APPS.get(key)
     if not cmd:
+        available = sorted(set(KNOWN_APPS.keys()) | set(user_apps.keys()))
         return {
             "ok": False,
-            "error": f"App '{app_name}' no está en la lista segura. Apps disponibles: {', '.join(sorted(KNOWN_APPS.keys()))}.",
+            "error": f"App '{app_name}' no está en la lista segura. Apps disponibles: {', '.join(available)}.",
         }
 
     full_cmd = list(cmd)
